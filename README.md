@@ -16,6 +16,7 @@ changing when Cabby does.
 | `layout.html` | the frame around every page: top bar, sidebar, footer |
 | `pages/` | the hand-written pages: home, docs, the playground (`playground-live.html`, and `playground.html` for when there's no interpreter), 404, and the code shown on the home page (`pages/snippets/`) |
 | `assets/` | the look (`style.css`), copy buttons and the phone menu (`site.js`), icons |
+| `sync.json` | the public Cabweb sync server's address and its Cloudflare Turnstile site key, for the sign-up page (`/sync/`, `pages/sync.html`); empty, the page says it isn't open yet |
 | `.github/workflows/pages.yml` | builds and publishes the site |
 
 ## Publishing
