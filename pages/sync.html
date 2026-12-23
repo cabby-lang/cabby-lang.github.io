@@ -1,0 +1,143 @@
+<article class="prose">
+  <h1>Cabweb sync</h1>
+  <p class="lead">An account on a public sync server, for Cabweb, CabMail and CabLife: your bookmarks, history,
+  passwords, mail accounts and calendar kept in step on each of your computers and phones.</p>
+  <p>Everything is locked with a key of your own before it leaves your device. The key is made here, in your
+  browser, and never sent anywhere: the server keeps only what it can't read.</p>
+
+  <div class="notice" id="closed" hidden>
+    <p><strong>Not open yet.</strong> The public server isn't running. You can run your own: <code>cabweb-sync</code>
+    comes with Cabweb (its README says how).</p>
+  </div>
+
+  <form id="ask" class="sync-step" hidden>
+    <h2>1. Your email</h2>
+    <p>A code is sent to it, to type below. It's kept only as a fingerprint, to give each address one account.</p>
+    <p><input id="email" type="email" required autocomplete="email" placeholder="you@example.org" class="sync-field"></p>
+    <div id="turnstile"></div>
+    <p><button class="button" type="submit" id="send">Send me a code</button></p>
+  </form>
+
+  <form id="confirm" class="sync-step" hidden>
+    <h2>2. The code</h2>
+    <p>It's in your email (look in Junk too), and it works for 30 minutes.</p>
+    <p><input id="code" required autocomplete="one-time-code" placeholder="K7QM4XPA" class="sync-field" maxlength="12"></p>
+    <p><button class="button" type="submit">Make my account</button></p>
+  </form>
+
+  <section id="done" class="sync-step" hidden>
+    <h2>3. Your sync code</h2>
+    <p><strong>This is the only copy of your key.</strong> Keep it somewhere safe (a password manager, or
+    printed): anyone with it can read what you sync, and without it nothing can be read back, even by the server.</p>
+    <p><textarea id="synccode" readonly rows="4" class="sync-field"></textarea></p>
+    <p><button class="button" type="button" id="copy">Copy it</button></p>
+    <div id="qr" class="sync-qr"></div>
+    <p>Then, in Cabweb: the menu, <strong>Sync</strong>, <strong>Join with a sync code</strong>, and paste it. CabMail
+    and CabLife sync through Cabweb's, so there's nothing more to set up for them.</p>
+  </section>
+
+  <p class="sync-said" id="said" role="status"></p>
+</article>
+<style>
+  .sync-field { width: 100%; max-width: 32rem; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel, #11151a); color: var(--text); font: 1rem var(--mono, monospace); box-sizing: border-box; }
+  .sync-qr { background: #fff; display: inline-block; padding: 12px; border-radius: 8px; margin: 8px 0 16px; }
+  .sync-said { min-height: 1.5em; color: var(--heading); }
+  .sync-said.bad { color: #f38ba8; }
+</style>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(function () {
+	const SERVER = "{{sync_server}}".replace(/\/$/, "");
+	const SITEKEY = "{{turnstile_sitekey}}";
+	const $ = (id) => document.getElementById(id);
+	let human = "";
+	let email = "";
+
+	function say(text, bad) {
+		$("said").textContent = text;
+		$("said").className = "sync-said" + (bad ? " bad" : "");
+	}
+
+	if (!SERVER || !SITEKEY) {
+		$("closed").hidden = false;
+		return;
+	}
+	$("ask").hidden = false;
+
+	// the check that it's a person (Cloudflare Turnstile), once its script is here
+	(function ready() {
+		if (!window.turnstile) {
+			setTimeout(ready, 200);
+			return;
+		}
+		turnstile.render("#turnstile", { sitekey: SITEKEY, callback: (t) => { human = t; }, "expired-callback": () => { human = ""; } });
+	})();
+
+	async function post(path, body) {
+		const r = await fetch(SERVER + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+		const text = await r.text();
+		let said = {};
+		try { said = JSON.parse(text); } catch (e) {
+			// (the server's words, from its page: the paragraph)
+			const m = text.match(/<p>([^<]*)<\/p>/);
+			said = { why: m ? m[1] : "The server said " + r.status };
+		}
+		return { ok: r.ok, said };
+	}
+
+	$("ask").addEventListener("submit", async (e) => {
+		e.preventDefault();
+		if (!human) {
+			say("Tick the check that you're a person first.", true);
+			return;
+		}
+		email = $("email").value.trim();
+		say("Sending…");
+		const r = await post("/v1/public/signup", { email, turnstile: human });
+		if (window.turnstile) turnstile.reset("#turnstile");
+		human = "";
+		if (!r.ok) {
+			say(r.said.why, true);
+			return;
+		}
+		say("Sent: look in your email.");
+		$("ask").hidden = true;
+		$("confirm").hidden = false;
+		$("code").focus();
+	});
+
+	$("confirm").addEventListener("submit", async (e) => {
+		e.preventDefault();
+		say("Making your account…");
+		const r = await post("/v1/public/confirm", { email, code: $("code").value });
+		if (!r.ok || !r.said.token) {
+			say(r.said.why || "That didn't work: try again.", true);
+			return;
+		}
+		// your key: 32 random bytes, made here, never sent
+		const key = new Uint8Array(32);
+		crypto.getRandomValues(key);
+		const k = btoa(String.fromCharCode(...key));
+		key.fill(0);
+		const code = "cabweb-sync:" + btoa(JSON.stringify({ s: SERVER, t: r.said.token, k: k }));
+		$("synccode").value = code;
+		$("confirm").hidden = true;
+		$("done").hidden = false;
+		say("Your account's made.");
+		if (window.QRCode)
+			new QRCode($("qr"), { text: code, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M });
+	});
+
+	$("copy").addEventListener("click", async () => {
+		try {
+			await navigator.clipboard.writeText($("synccode").value);
+			say("Copied.");
+		} catch (e) {
+			$("synccode").select();
+			say("Select it, and copy it (Ctrl+C).");
+		}
+	});
+})();
+</script>

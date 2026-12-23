@@ -497,6 +497,16 @@ sudo make install</code></pre>
         self.write("/playground/", "Playground", content, section="playground",
                    description=f"Run Cabby {self.version} in your browser, with nothing to install.")
 
+    def build_sync(self):
+        """The sign-up page for the public Cabweb sync server: its address
+        and Cloudflare Turnstile's site key from sync.json (empty: the page
+        says it isn't open yet)."""
+        cfg = json.loads((HERE / "sync.json").read_text())
+        content = self.page("sync.html").replace("{{sync_server}}", cfg.get("server", "")).replace(
+            "{{turnstile_sitekey}}", cfg.get("turnstile_sitekey", ""))
+        self.write("/sync/", "Cabweb sync", content,
+                   description="An account on the public Cabweb sync server: your bookmarks, passwords and calendar, sealed.")
+
     def build(self):
         if self.out.exists():
             shutil.rmtree(self.out)
@@ -518,6 +528,7 @@ sudo make install</code></pre>
         self.build_download()
         self.write("/", "Cabby", self.page("index.html"), section="home", body_class="home")
         self.build_playground()
+        self.build_sync()
         self.write("/404.html", "Not found", self.page("404.html"))
         (self.out / ".nojekyll").write_text("")
         count = sum(1 for _ in self.out.rglob("*.html"))
