@@ -25,6 +25,8 @@
     <p><button class="button" type="submit">Make my account</button></p>
   </form>
 
+  <p class="sync-said" id="said" role="status" aria-live="polite"></p>
+
   <section id="done" class="sync-step" hidden>
     <h2>3. Your sync code</h2>
     <p><strong>This is the only copy of your key.</strong> Keep it somewhere safe (a password manager, or
@@ -36,7 +38,6 @@
     and CabLife sync through Cabweb's, so there's nothing more to set up for them.</p>
   </section>
 
-  <p class="sync-said" id="said" role="status"></p>
 </article>
 <style>
   .sync-field { width: 100%; max-width: 32rem; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
@@ -76,7 +77,14 @@
 	})();
 
 	async function post(path, body) {
-		const r = await fetch(SERVER + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+		let r;
+		try {
+			r = await fetch(SERVER + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+		} catch (err) {
+			// (no answer at all: the server's off, or the browser refused it)
+			console.error("cabweb sync:", SERVER + path, err);
+			return { ok: false, said: { why: "Couldn't reach the sync server (" + SERVER + "). It may be off just now: try again later." } };
+		}
 		const text = await r.text();
 		let said = {};
 		try { said = JSON.parse(text); } catch (e) {
@@ -95,7 +103,9 @@
 		}
 		email = $("email").value.trim();
 		say("Sending…");
+		$("send").disabled = true;
 		const r = await post("/v1/public/signup", { email, turnstile: human });
+		$("send").disabled = false;
 		if (window.turnstile) turnstile.reset("#turnstile");
 		human = "";
 		if (!r.ok) {
